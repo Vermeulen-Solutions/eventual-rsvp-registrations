@@ -20,6 +20,7 @@ import { DEFAULT_APPROVAL_HOURS, DEFAULT_MAX_PER_REGISTRATION, resolveAttendance
 import { attendanceCtx } from "../domain/waitlist";
 import { eventFieldsOf, type EventFields } from "../domain/event-fields";
 import { adminText, type AdminText } from "./i18n";
+import { refuseNonWholeNumbers, retypedNumber } from "./form-numbers";
 import { languagePack } from "../i18n";
 import { resolveLocale } from "../locales/index.mjs";
 
@@ -38,6 +39,21 @@ function toCapacity(value: unknown): number {
 }
 
 const text = (value: unknown, max: number): string => (typeof value === "string" ? value.slice(0, max) : "");
+
+/** The settings with what a refused form sent laid over them, for showing that form again. */
+function retyped(current: EventAttendanceConfig, vals: Values): EventAttendanceConfig {
+  const flag = (key: string, fallback: boolean) => (key in vals ? vals[key] === true : fallback);
+  return {
+    ...current,
+    enabled: flag("enabled", current.enabled),
+    capacity: retypedNumber(vals.capacity) ?? current.capacity,
+    maxPerRegistration: retypedNumber(vals.maxPerRegistration) ?? current.maxPerRegistration,
+    allowWaitlist: flag("allowWaitlist", current.allowWaitlist),
+    requireApproval: flag("requireApproval", current.requireApproval),
+    approvalHours: retypedNumber(vals.approvalHours) ?? current.approvalHours,
+    replyTo: typeof vals.replyTo === "string" ? vals.replyTo.slice(0, 320) : current.replyTo,
+  };
+}
 
 /** What an organiser typed into one question row. */
 interface QuestionDraft {
@@ -161,6 +177,8 @@ export async function handleEventEditorPanel(
   let errors: string[] = [];
   /** A question row that failed its check: shown again, open, with what was typed. */
   let rejected: QuestionDraft | null = null;
+  /** The settings form when a number in it was refused: shown again with what was typed. */
+  let refusedSettings: Values | null = null;
 
   const data = (event.data ?? {}) as Record<string, unknown>;
   // The event form owns these when the collection has the fields, filled in or not.
@@ -193,9 +211,17 @@ export async function handleEventEditorPanel(
   };
 
   if (action === "save-attendance-settings" && vals) {
+    // A decimal or a negative number is refused, never rounded or replaced: 0 places means no
+    // limit, so a typed 12.5 must not quietly become an event without a cap.
+    errors = refuseNonWholeNumbers(t, [
+      [t.capacityLimit, vals.capacity],
+      [t.maxPerBooking, vals.maxPerRegistration],
+      [t.approvalHours, vals.approvalHours],
+    ]);
+    if (errors.length) refusedSettings = vals;
     // `questions` as text is the scripting format (one per line); the panel's own form never sends it.
     let questions = current.questions ?? [];
-    if (typeof vals.questions === "string") {
+    if (!refusedSettings && typeof vals.questions === "string") {
       const parsed = parseQuestionLines(vals.questions.slice(0, 20_000));
       errors = parsed.issues.map(t.questionIssue);
       questions = parsed.questions;
@@ -265,7 +291,7 @@ export async function handleEventEditorPanel(
     return { blocks: [], navigate: { kind: "plugin-page", path: "/attendance" } };
   }
 
-  if (errors.length) toast = { message: rejected || !vals || !("questions" in vals) ? errors[0]! : t.panelNotSaved, type: "error" };
+  if (errors.length) toast = { message: rejected || refusedSettings || !vals || !("questions" in vals) ? errors[0]! : t.panelNotSaved, type: "error" };
 
   // Seat totals across every occurrence of this pool, read from the ledgers (1 call).
   const base = `${LEDGER_PREFIX}${poolKey}`;
@@ -281,7 +307,8 @@ export async function handleEventEditorPanel(
   // No header: the editor already shows the panel's title.
   const blocks: Blocks = [];
   if (errors.length) {
-    blocks.push({ type: "banner", title: rejected ? t.qNotSaved : t.questionsNeedFixing, description: errors.slice(0, 10).join(" "), variant: "error" });
+    const title = rejected ? t.qNotSaved : refusedSettings ? t.notSaved : t.questionsNeedFixing;
+    blocks.push({ type: "banner", title, description: errors.slice(0, 10).join(" "), variant: "error" });
   }
 
   const viewButton = { type: "button", action_id: "view-registrations", label: t.viewRegistrations } as const;
@@ -305,29 +332,31 @@ export async function handleEventEditorPanel(
     accessory: viewButton,
   });
 
+  // After a refused save the form shows what was typed, so the number can be corrected.
+  const shown = refusedSettings ? retyped(current, refusedSettings) : current;
   const inputs: any[] = [];
   if (!fields.mode) {
-    inputs.push({ type: "toggle", action_id: "enabled", label: t.enable, description: t.enableHelp, initial_value: current.enabled });
+    inputs.push({ type: "toggle", action_id: "enabled", label: t.enable, description: t.enableHelp, initial_value: shown.enabled });
   }
   if (!fields.capacity) {
-    inputs.push({ type: "number_input", action_id: "capacity", label: t.capacityLimit, min: 0, max: 100000, initial_value: current.capacity });
+    inputs.push({ type: "number_input", action_id: "capacity", label: t.capacityLimit, min: 0, max: 100000, initial_value: shown.capacity });
   }
   if (!fields.waitlist) {
-    inputs.push({ type: "toggle", action_id: "allowWaitlist", label: t.allowWaitlist, description: t.allowWaitlistHelp, initial_value: current.allowWaitlist });
+    inputs.push({ type: "toggle", action_id: "allowWaitlist", label: t.allowWaitlist, description: t.allowWaitlistHelp, initial_value: shown.allowWaitlist });
   }
   inputs.push(
-    { type: "number_input", action_id: "maxPerRegistration", label: t.maxPerBooking, min: 1, max: 20, initial_value: current.maxPerRegistration },
-    { type: "toggle", action_id: "requireApproval", label: t.requireApproval, description: t.requireApprovalHelp, initial_value: current.requireApproval },
+    { type: "number_input", action_id: "maxPerRegistration", label: t.maxPerBooking, min: 1, max: 20, initial_value: shown.maxPerRegistration },
+    { type: "toggle", action_id: "requireApproval", label: t.requireApproval, description: t.requireApprovalHelp, initial_value: shown.requireApproval },
     {
       type: "number_input",
       action_id: "approvalHours",
       label: t.approvalHours,
       min: 1,
       max: 720,
-      initial_value: current.approvalHours,
+      initial_value: shown.approvalHours,
       condition: { field: "requireApproval", eq: true },
     },
-    { type: "text_input", action_id: "replyTo", label: t.eventReplyTo, placeholder: config.replyTo || undefined, initial_value: current.replyTo ?? "" }
+    { type: "text_input", action_id: "replyTo", label: t.eventReplyTo, placeholder: config.replyTo || undefined, initial_value: shown.replyTo ?? "" }
   );
 
   if (fields.mode || fields.capacity || fields.waitlist) {

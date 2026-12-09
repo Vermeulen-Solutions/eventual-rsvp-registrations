@@ -21,6 +21,7 @@ import {
 } from "../domain/waitlist";
 import { mintRosterDownload } from "./roster-export";
 import { adminText, type AdminText } from "./i18n";
+import { refuseNonWholeNumbers, retypedNumber, wholeNumber } from "./form-numbers";
 import { languagePack } from "../i18n";
 import { resolveLocale } from "../locales/index.mjs";
 import {
@@ -156,6 +157,9 @@ export async function handleAttendanceAdmin(
   const extra: Blocks = [];
   let personalDataEmail: string | undefined;
   const personalDataBlocks: Blocks = [];
+  /** Refused organiser settings: their messages, and what was sent, shown again in the form. */
+  let settingsErrors: string[] = [];
+  let refusedConfig: Record<string, unknown> | undefined;
 
   // ── Actions ───────────────────────────────────────────────────────────────────────────────
 
@@ -318,17 +322,30 @@ export async function handleAttendanceAdmin(
     // Two forms share this action (organiser settings, site setup): each sends only its own fields.
     const str = (key: "managePagePath" | "eventCollection" | "replyTo" | "defaultTimezone") =>
       req.values?.[key] !== undefined ? { [key]: String(req.values[key] ?? "") } : {};
-    await updatePluginConfig(actx, budget, {
-      ...str("managePagePath"),
-      ...str("eventCollection"),
-      ...str("replyTo"),
-      ...(req.values?.reminderLeadHours !== undefined ? { reminderLeadHours: Number(req.values.reminderLeadHours) } : {}),
-      ...(req.values?.retentionDays !== undefined ? { retentionDays: Number(req.values.retentionDays) } : {}),
-      ...str("defaultTimezone"),
-      ...(req.values?.defaultLocale !== undefined ? { defaultLocale: req.values.defaultLocale as any } : {}),
-      ...turnstilePatch(req.values),
-    });
-    toast = { message: t.settingsSaved, type: "success" };
+    // A decimal or a negative number is refused, never rounded or replaced by the default. An
+    // emptied field is not sent by the form; sent empty (a script), it keeps the saved value.
+    const lead = wholeNumber(req.values?.reminderLeadHours);
+    const retention = wholeNumber(req.values?.retentionDays);
+    settingsErrors = refuseNonWholeNumbers(t, [
+      [t.fieldReminders, req.values?.reminderLeadHours],
+      [t.fieldRetentionDays, req.values?.retentionDays],
+    ]);
+    if (settingsErrors.length) {
+      refusedConfig = req.values ?? {};
+      toast = { message: settingsErrors[0]!, type: "error" };
+    } else {
+      await updatePluginConfig(actx, budget, {
+        ...str("managePagePath"),
+        ...str("eventCollection"),
+        ...str("replyTo"),
+        ...(lead !== undefined && lead !== null ? { reminderLeadHours: lead } : {}),
+        ...(retention !== undefined && retention !== null ? { retentionDays: retention } : {}),
+        ...str("defaultTimezone"),
+        ...(req.values?.defaultLocale !== undefined ? { defaultLocale: req.values.defaultLocale as any } : {}),
+        ...turnstilePatch(req.values),
+      });
+      toast = { message: t.settingsSaved, type: "success" };
+    }
   }
 
   if (req.type === "form_submit" && actionId === "find-personal-data") {
@@ -533,7 +550,9 @@ export async function handleAttendanceAdmin(
     if (!budget.has(2)) return lightPage(t, toast);
     // Saving the site-setup form keeps that section open, so its result stays in view.
     const setupOpen = actionId === "save-config" && req.values?.eventCollection !== undefined;
-    return { toast, blocks: settingsBlocks(t, await getFreshPluginConfig(actx, budget, nowMs), ctx.plugin?.id ?? "eventual-attendance", personalDataEmail, personalDataBlocks, setupOpen) };
+    const saved = await getFreshPluginConfig(actx, budget, nowMs);
+    const shown = refusedConfig ? retypedConfig(saved, refusedConfig) : saved;
+    return { toast, blocks: settingsBlocks(t, shown, ctx.plugin?.id ?? "eventual-attendance", personalDataEmail, personalDataBlocks, setupOpen, settingsErrors) };
   }
 
   if (!budget.has(RENDER_COST)) return lightPage(t, toast);
@@ -852,10 +871,24 @@ function clock(iso: string | undefined, timeZone?: string): string {
   return `${at("UTC")} UTC`;
 }
 
-function settingsBlocks(t: AdminText, config: PluginConfig, pluginId: string, personalDataEmail: string | undefined, personalDataBlocks: Blocks, setupOpen: boolean): Blocks {
+/** The saved settings with what a refused organiser-settings form sent laid over them. */
+function retypedConfig(config: PluginConfig, values: Record<string, unknown>): PluginConfig {
+  const str = (key: "replyTo" | "defaultTimezone") => (typeof values[key] === "string" ? (values[key] as string).slice(0, 320) : config[key]);
+  return {
+    ...config,
+    replyTo: str("replyTo"),
+    defaultTimezone: str("defaultTimezone"),
+    reminderLeadHours: retypedNumber(values.reminderLeadHours) ?? config.reminderLeadHours,
+    retentionDays: retypedNumber(values.retentionDays) ?? config.retentionDays,
+    defaultLocale: typeof values.defaultLocale === "string" && (LOCALES as readonly string[]).includes(values.defaultLocale) ? values.defaultLocale as PluginConfig["defaultLocale"] : config.defaultLocale,
+  };
+}
+
+function settingsBlocks(t: AdminText, config: PluginConfig, pluginId: string, personalDataEmail: string | undefined, personalDataBlocks: Blocks, setupOpen: boolean, errors: string[] = []): Blocks {
   return [
     nav(t, SETTINGS),
     { type: "header", text: t.settingsHeader },
+    ...(errors.length ? [{ type: "banner", title: t.notSaved, description: errors.join(" "), variant: "error" } as Blocks[number]] : []),
     {
       type: "form",
       block_id: "config",

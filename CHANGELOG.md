@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Number settings refuse decimals.** EmDash 1.7 lets the admin's number fields take decimals. A value that is not a whole number of 0 or more (such as 12.5 or -3) for places, most places per booking, hours to decide, reminder hours or retention days is now refused with a message naming the field, and nothing in that form is saved; the form shows what was typed. Before, such a value was silently replaced: by the saved value, by a default (24 reminder hours) or by rounding. An empty reminder or retention field sent by a script now keeps the saved value instead of turning reminders off or setting 30 days. Whole numbers outside a field's range are still brought into range, as before.
+- The two new admin texts are in English; French and the other languages arrive with the next `@vermeulen.solutions/eventual-locales` release.
+
+### Changed
+
+- Developed and tested against EmDash 1.7.1 (`@emdash-cms/blocks` 1.7.1, `@emdash-cms/plugin-cli` 0.13.9, `@emdash-cms/plugin-test` 0.2.15). Still supports EmDash 1.2 and later (peer range `>=1.2.0 <2.0.0`).
+- `zod` is now `^4.6.7` instead of exactly 4.5.4. The plugin's code does not import it.
+
 ## 0.2.3 (2026-11-26)
 
 ### Changed
