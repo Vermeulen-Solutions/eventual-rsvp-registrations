@@ -1,6 +1,6 @@
 {
   "name": "@vermeulen.solutions/eventual-attendance",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "homepage": "https://eventual.rsvp/registrations/",
   "license": "MIT",
   "type": "module",
@@ -54,7 +54,7 @@
     "vitest": "^4.1.0"
   },
   "dependencies": {
-    "@vermeulen.solutions/eventual-locales": "0.1.12",
+    "@vermeulen.solutions/eventual-locales": "0.1.13",
     "zod": "^4.6.7"
   }
 }

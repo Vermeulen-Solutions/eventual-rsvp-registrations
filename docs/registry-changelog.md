@@ -1,3 +1,7 @@
+## 0.2.4
+
+Tested on EmDash 1.7.1. Number settings refuse decimals and negative numbers with a message naming the field, instead of silently using another value; a negative capacity no longer means no limit. No permission changes.
+
 ## 0.2.3
 
 The registration form and the manage page follow light and dark pages, and their default colours no longer change other components on the page, such as Core's event pages. No permission changes.
