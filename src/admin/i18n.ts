@@ -139,6 +139,9 @@ const en = {
   saveFirst: "Save the event first, then set up its registrations here.",
   panelSaved: "Registration settings saved.",
   panelNotSaved: "Nothing was saved: fix the questions first.",
+  // Number settings (places, hours, days) that are not a whole number are refused, not rounded.
+  notSaved: "Nothing was saved",
+  wholeNumberNeeded: ["“{field}” takes a whole number (0, 1, 2 …), not {value}.", "field", "value"],
   questionsNeedFixing: "The questions need fixing",
   ticketedTitle: "This event sells tickets",
   ticketedBody: "Free registration is off for this event: it is managed in the Tickets panel, and purchases are listed under Tickets → Orders.",

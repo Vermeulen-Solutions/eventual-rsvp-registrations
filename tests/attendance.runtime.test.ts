@@ -11,6 +11,16 @@ import { guardBudget } from "./budget-guard";
 import pack from "../src/locales/manifest";
 import frenchPack from "@vermeulen.solutions/eventual-locales/catalogs/attendance/fr.json";
 
+/**
+ * French for admin texts newer than the pinned eventual-locales release (0.1.12). They go into
+ * the locales catalog with the next release; the pinned pack's own texts win over these, so this
+ * can be dropped once the pin has them.
+ */
+const PENDING_FRENCH: Record<string, string> = {
+  "admin.notSaved": "Rien n’a été enregistré",
+  "admin.wholeNumberNeeded": "« {field} » demande un nombre entier (0, 1, 2…), pas {value}.",
+};
+
 const SITE = "https://example.test";
 let host: PluginRuntimeTestHost;
 let seq = 0;
@@ -34,7 +44,7 @@ beforeAll(async () => {
   });
   guardBudget(host); // every invocation must stay within 10 bridge calls (suite P1)
   // As the language-packs cron leaves it: the verified French pack stored in plugin KV.
-  await host.fixtures.plugin.kv(`i18n:attendance:${pack.version}:fr`, frenchPack);
+  await host.fixtures.plugin.kv(`i18n:attendance:${pack.version}:fr`, { ...PENDING_FRENCH, ...frenchPack });
   await host.fixtures.collection({ slug: "events", label: "Events", fields: EVENT_FIELDS } as any);
 });
 
@@ -1680,8 +1690,12 @@ describe("per-IP rate limiting (suite D18)", () => {
 });
 
 describe("event time zone in admin and rosters", () => {
+  // Next year, so the sessions are always upcoming (listed) and keep their season: January is
+  // winter time in Zurich (+1), May summer time (+2).
+  const nextYear = new Date().getUTCFullYear() + 1;
+
   it("formats Zurich sessions as local time in the overview and French CSV, and falls back to UTC", async () => {
-    const zurichOcc = "2027-01-12T09:00:00.000Z"; // CET (+1) -> 10:00
+    const zurichOcc = `${nextYear}-01-12T09:00:00.000Z`; // CET (+1) -> 10:00
     const zurichId = await makeEvent({
       title: "Zurich Morning",
       capacity: 10,
@@ -1691,7 +1705,7 @@ describe("event time zone in admin and rosters", () => {
     const r1 = await rsvp(zurichId, { occurrenceStart: zurichOcc, displayName: "Zuri Guest" });
     expect(r1.result).toMatchObject({ ok: true, status: "going" });
 
-    const utcOcc = "2027-01-13T09:00:00.000Z";
+    const utcOcc = `${nextYear}-01-13T09:00:00.000Z`;
     const utcId = await makeEvent({
       title: "UTC Session",
       capacity: 10,
@@ -1700,9 +1714,11 @@ describe("event time zone in admin and rosters", () => {
     const r2 = await rsvp(utcId, { occurrenceStart: utcOcc, displayName: "Utc Guest" });
     expect(r2.result).toMatchObject({ ok: true, status: "going" });
 
+    // The sessions table lists every upcoming session (the filter narrows the attendees), so
+    // rows are picked by their event, not by position.
     const zPage = await host.admin.submit("/attendance", "apply-filter", { pool: zurichId, occurrence: "" });
     const zSessions = zPage.blocks.find((b: any) => b.page_action_id === "page-sessions") as any;
-    expect(zSessions.rows[0].when).toContain("10:00");
+    expect(zSessions.rows.find((r: any) => r.label === "Zurich Morning").when).toContain("10:00");
     const zAttendees = zPage.blocks.find((b: any) => b.page_action_id === "page-attendees") as any;
     expect(zAttendees.rows[0].occurrence).toContain("10:00");
 
@@ -1717,14 +1733,14 @@ describe("event time zone in admin and rosters", () => {
 
     const uPage = await host.admin.submit("/attendance", "apply-filter", { pool: utcId, occurrence: "" });
     const uSessions = uPage.blocks.find((b: any) => b.page_action_id === "page-sessions") as any;
-    expect(uSessions.rows[0].when).toContain("UTC");
+    expect(uSessions.rows.find((r: any) => r.label === "UTC Session").when).toContain("UTC");
 
     await host.admin.act("/attendance", "clear-filter", {});
   });
 
   it("uses the default time zone for events that have none, and UTC when it is empty", async () => {
     await host.admin.submit("/attendance", "save-config", { eventCollection: "events", managePagePath: "/rsvp/manage", defaultTimezone: "Europe/Zurich" });
-    const occ = "2027-05-03T07:30:00.000Z"; // 09:30 in Zurich (summer time)
+    const occ = `${nextYear}-05-03T07:30:00.000Z`; // 09:30 in Zurich (summer time)
     const eventId = await makeEvent({ title: "Camp sans fuseau", capacity: 10, start: occ });
     const booked = await rsvp(eventId, { occurrenceStart: occ, displayName: "Zone Default", email: "zone-default@example.test" });
     expect(booked.result).toMatchObject({ ok: true, status: "going" });
@@ -2115,5 +2131,115 @@ describe("round 10: organiser pages", () => {
     expect(again).toContain('"initial_value":"club@example.test"');
     expect(again).toContain('"initial_value":400');
     await host.admin.submit("/attendance/settings", "save-config", { replyTo: "", reminderLeadHours: 24, retentionDays: 365 });
+  });
+});
+
+describe("whole numbers in the admin forms (EmDash 1.7 number inputs take decimals)", () => {
+  const NB = " ";
+  const panel = (collection: string, id: string, values: Record<string, unknown>, opts?: { locale: string }) =>
+    host.admin.submitEditorPanel("event-attendance", collection, id, "save-attendance-settings", values, opts as any);
+  const field = (res: any, actionId: string) =>
+    res.blocks.find((b: any) => b.type === "form" && b.block_id === "attendance-settings")?.fields.find((f: any) => f.action_id === actionId);
+  const banner = (res: any) => res.blocks.find((b: any) => b.type === "banner" && b.variant === "error");
+
+  it("event panel: refuses a decimal or negative capacity instead of removing the limit", async () => {
+    // A collection without the capacity fields, so places are set in the panel.
+    await host.fixtures.collection({ slug: "clubs", label: "Clubs", fields: [
+      { slug: "title", label: "Title", type: "string" }, { slug: "start", label: "Start", type: "datetime" },
+    ] } as any);
+    await host.admin.submit("/attendance", "save-config", { eventCollection: "events, clubs", managePagePath: "/rsvp/manage" });
+    try {
+      const item = await host.fixtures.content("clubs", { data: { title: "Club night" }, status: "published" } as any);
+      const pool = (await host.inspect.content.get("clubs", item.id))!.translationGroup || item.id;
+      const stored = async () => (await host.inspect.storage.get("attendance_settings", pool)) as any;
+      const base = { enabled: true, allowWaitlist: false, maxPerRegistration: 1, requireApproval: false, approvalHours: 48, replyTo: "" };
+      expect((await panel("clubs", item.id, { ...base, capacity: 1 })).toast?.type).toBe("success");
+
+      const decimal = await panel("clubs", item.id, { ...base, capacity: 12.5, maxPerRegistration: 2 });
+      expect(decimal.toast).toEqual({ type: "error", message: "“Places available (0 = no limit)” takes a whole number (0, 1, 2 …), not 12.5." });
+      expect(banner(decimal)).toMatchObject({ title: "Nothing was saved" });
+      // The form shows what was typed, so it can be corrected; nothing else was saved either.
+      expect(field(decimal, "capacity").initial_value).toBe(12.5);
+      expect(field(decimal, "maxPerRegistration").initial_value).toBe(2);
+      expect(await stored()).toMatchObject({ capacity: 1, maxPerRegistration: 1 });
+      // Still one place: the event did not become unlimited.
+      expect((await rsvp(item.id, { collection: "clubs" })).result).toMatchObject({ ok: true, status: "going" });
+      expect((await rsvp(item.id, { collection: "clubs" })).result).toMatchObject({ ok: false, status: "full" });
+
+      const negative = await panel("clubs", item.id, { ...base, capacity: -3 });
+      expect(negative.toast).toMatchObject({ type: "error", message: expect.stringContaining("not -3.") });
+      expect((await stored()).capacity).toBe(1);
+
+      // Every refused number is named; a script's text is refused the same way.
+      const several = await panel("clubs", item.id, { ...base, capacity: 5, maxPerRegistration: 2.5, approvalHours: "1.5", requireApproval: true });
+      expect(banner(several).description).toBe(
+        "“Most places one person can book” takes a whole number (0, 1, 2 …), not 2.5. " +
+        "“Hours you have to decide (1–720)” takes a whole number (0, 1, 2 …), not 1.5."
+      );
+      expect(await stored()).toMatchObject({ capacity: 1, maxPerRegistration: 1, requireApproval: false });
+
+      const fr = await panel("clubs", item.id, { ...base, capacity: 12.5 }, { locale: "fr" });
+      expect(fr.toast).toEqual({ type: "error", message: `«${NB}Places disponibles (0 = sans limite)${NB}» demande un nombre entier (0, 1, 2…), pas 12.5.` });
+      expect(banner(fr)).toMatchObject({ title: "Rien n’a été enregistré" });
+
+      // Whole numbers, also as text from a script, and an empty capacity still save as before.
+      expect((await panel("clubs", item.id, { ...base, capacity: "12" })).toast?.type).toBe("success");
+      expect((await stored()).capacity).toBe(12);
+      expect((await panel("clubs", item.id, { ...base, capacity: "" })).toast?.type).toBe("success");
+      expect((await stored()).capacity).toBe(12);
+      expect((await panel("clubs", item.id, { ...base, capacity: 0 })).toast?.type).toBe("success");
+      expect((await stored()).capacity).toBe(0);
+    } finally {
+      await host.admin.submit("/attendance", "save-config", { eventCollection: "events", managePagePath: "/rsvp/manage" });
+    }
+  });
+
+  it("event panel: refuses a decimal for the numbers the event form does not own", async () => {
+    const eventId = await makeEvent({ capacity: 4 });
+    const pool = (await host.inspect.content.get("events", eventId))!.translationGroup || eventId;
+    await panel("events", eventId, { enabled: true, maxPerRegistration: 2 });
+    const res = await panel("events", eventId, { enabled: true, maxPerRegistration: 3.5 });
+    expect(res.toast).toEqual({ type: "error", message: "“Most places one person can book” takes a whole number (0, 1, 2 …), not 3.5." });
+    expect(((await host.inspect.storage.get("attendance_settings", pool)) as any).maxPerRegistration).toBe(2);
+  });
+
+  it("settings page: refuses decimal reminder hours and retention days instead of using the default", async () => {
+    await host.admin.submit("/attendance/settings", "save-config", { replyTo: "", reminderLeadHours: 6, retentionDays: 400, defaultLocale: "en" });
+    const config = () => host.inspect.kv.get<any>("config:v1");
+    expect(await config()).toMatchObject({ reminderLeadHours: 6, retentionDays: 400 });
+    try {
+      const res = await host.admin.submit("/attendance/settings", "save-config", { replyTo: "club@example.test", reminderLeadHours: 1.5, retentionDays: 400, defaultLocale: "en" });
+      expect(res.toast).toEqual({
+        type: "error",
+        message: "“Send a reminder this many hours before the event (0 = no reminder)” takes a whole number (0, 1, 2 …), not 1.5.",
+      });
+      expect(banner(res)).toMatchObject({ title: "Nothing was saved" });
+      // Nothing saved, not even the other fields; the form shows what was typed.
+      expect(await config()).toMatchObject({ reminderLeadHours: 6, retentionDays: 400, replyTo: "" });
+      const form = res.blocks.find((b: any) => b.type === "form" && b.block_id === "config") as any;
+      const initial = Object.fromEntries(form.fields.map((f: any) => [f.action_id, f.initial_value]));
+      expect(initial).toMatchObject({ replyTo: "club@example.test", reminderLeadHours: 1.5, retentionDays: 400 });
+
+      const retention = await host.admin.submit("/attendance/settings", "save-config", { retentionDays: 45.5 });
+      expect(retention.toast?.message).toBe("“Delete names, emails and answers this many days after the event (30–3650)” takes a whole number (0, 1, 2 …), not 45.5.");
+      expect((await config()).retentionDays).toBe(400);
+
+      const fr = await host.admin.submit("/attendance/settings", "save-config", { reminderLeadHours: -2 }, { locale: "fr" } as any);
+      expect(fr.toast).toEqual({
+        type: "error",
+        message: `«${NB}Envoyer un rappel ce nombre d’heures avant l’événement (0 = pas de rappel)${NB}» demande un nombre entier (0, 1, 2…), pas -2.`,
+      });
+      expect(banner(fr)).toMatchObject({ title: "Rien n’a été enregistré" });
+      expect((await config()).reminderLeadHours).toBe(6);
+
+      // An empty value (a script) keeps the saved one instead of turning reminders off.
+      expect((await host.admin.submit("/attendance/settings", "save-config", { reminderLeadHours: "", retentionDays: "" })).toast?.type).toBe("success");
+      expect(await config()).toMatchObject({ reminderLeadHours: 6, retentionDays: 400 });
+      // Whole numbers save as before, out-of-range ones still clamped.
+      expect((await host.admin.submit("/attendance/settings", "save-config", { reminderLeadHours: 0, retentionDays: 10 })).toast?.type).toBe("success");
+      expect(await config()).toMatchObject({ reminderLeadHours: 0, retentionDays: 30 });
+    } finally {
+      await host.admin.submit("/attendance/settings", "save-config", { replyTo: "", reminderLeadHours: 24, retentionDays: 365 });
+    }
   });
 });

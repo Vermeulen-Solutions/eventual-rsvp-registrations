@@ -44,17 +44,17 @@
     "emdash": ">=1.2.0 <2.0.0"
   },
   "devDependencies": {
-    "@emdash-cms/admin": "1.4.0",
-    "@emdash-cms/blocks": "1.4.0",
-    "@emdash-cms/plugin-cli": "0.13.5",
-    "@emdash-cms/plugin-test": "0.2.11",
+    "@emdash-cms/admin": "1.7.1",
+    "@emdash-cms/blocks": "1.7.1",
+    "@emdash-cms/plugin-cli": "0.13.9",
+    "@emdash-cms/plugin-test": "0.2.15",
     "@vermeulen.solutions/eventual-capacity": "github:Vermeulen-Solutions/eventual-rsvp-library#91ad9bf17fa3d82163b39d10115b13204b11d2f3",
-    "emdash": "1.4.0",
+    "emdash": "1.7.1",
     "typescript": "^5.9.0",
     "vitest": "^4.1.0"
   },
   "dependencies": {
     "@vermeulen.solutions/eventual-locales": "0.1.12",
-    "zod": "4.5.4"
+    "zod": "^4.6.7"
   }
 }
