@@ -11,16 +11,6 @@ import { guardBudget } from "./budget-guard";
 import pack from "../src/locales/manifest";
 import frenchPack from "@vermeulen.solutions/eventual-locales/catalogs/attendance/fr.json";
 
-/**
- * French for admin texts newer than the pinned eventual-locales release (0.1.12). They go into
- * the locales catalog with the next release; the pinned pack's own texts win over these, so this
- * can be dropped once the pin has them.
- */
-const PENDING_FRENCH: Record<string, string> = {
-  "admin.notSaved": "Rien n’a été enregistré",
-  "admin.wholeNumberNeeded": "« {field} » demande un nombre entier (0, 1, 2…), pas {value}.",
-};
-
 const SITE = "https://example.test";
 let host: PluginRuntimeTestHost;
 let seq = 0;
@@ -44,7 +34,7 @@ beforeAll(async () => {
   });
   guardBudget(host); // every invocation must stay within 10 bridge calls (suite P1)
   // As the language-packs cron leaves it: the verified French pack stored in plugin KV.
-  await host.fixtures.plugin.kv(`i18n:attendance:${pack.version}:fr`, { ...PENDING_FRENCH, ...frenchPack });
+  await host.fixtures.plugin.kv(`i18n:attendance:${pack.version}:fr`, frenchPack);
   await host.fixtures.collection({ slug: "events", label: "Events", fields: EVENT_FIELDS } as any);
 });
 
@@ -2135,7 +2125,7 @@ describe("round 10: organiser pages", () => {
 });
 
 describe("whole numbers in the admin forms (EmDash 1.7 number inputs take decimals)", () => {
-  const NB = " ";
+  const NB = " "; // the French catalog puts plain spaces inside « »
   const panel = (collection: string, id: string, values: Record<string, unknown>, opts?: { locale: string }) =>
     host.admin.submitEditorPanel("event-attendance", collection, id, "save-attendance-settings", values, opts as any);
   const field = (res: any, actionId: string) =>
