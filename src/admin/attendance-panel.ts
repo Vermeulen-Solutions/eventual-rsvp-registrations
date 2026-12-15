@@ -932,11 +932,11 @@ function settingsBlocks(t: AdminText, config: PluginConfig, pluginId: string, pe
             { type: "text_input", action_id: "managePagePath", label: t.fieldManagePath, initial_value: config.managePagePath },
             { type: "text_input", action_id: "turnstileSiteKey", label: t.fieldTurnstileSiteKey, initial_value: config.turnstileSiteKey },
             {
-              type: "text_input",
+              type: "secret_input",
               action_id: "turnstileSecretKey",
               label: t.fieldTurnstileSecret,
               placeholder: config.turnstileSecretKey ? t.turnstileSecretSaved : "",
-              initial_value: "",
+              has_value: Boolean(config.turnstileSecretKey),
             },
           ],
           submit: { label: t.save, action_id: "save-config" },

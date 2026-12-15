@@ -48,6 +48,7 @@ import { hasLiveRegistrations } from "./domain/delete-guard";
 import { hashVisitorIp, isIpRateLimited } from "./domain/ip-limit";
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+const TURNSTILE_CONFIG_ERRORS = new Set(["missing-input-secret", "invalid-input-secret", "bad-request"]);
 
 function tokenFromBody(input: unknown): unknown {
   return input && typeof input === "object" ? (input as { token?: unknown }).token : undefined;
@@ -124,7 +125,11 @@ export const plugin: SandboxedPlugin = {
       if (!eventCollections(config).includes(event.collection)) return;
       const live = await hasLiveRegistrations(actx, budget, event.id); // ≤ 3 calls
       if (!live) return;
-      logWithin(budget, ctx.log, "warn", "Delete blocked: the event has live registrations", { id: event.id });
+      const actorId = (event as { actor?: { id?: string } }).actor?.id;
+      logWithin(budget, ctx.log, "warn", "Delete blocked: the event has live registrations", {
+        id: event.id,
+        ...(actorId ? { actorId } : {}),
+      });
       return false;
     },
   },
@@ -191,13 +196,21 @@ export const plugin: SandboxedPlugin = {
 
         // Turnstile after the replay check: a retry of a booking that landed has spent its token.
         if (turnstileEnabled(config)) {
-          if (!ctx.http?.fetch) return { ok: false, error: "TRY_AGAIN" };
+          if (!ctx.http?.fetch) {
+            logWithin(budget, ctx.log, "error", "Turnstile verification unavailable: outbound HTTP is not enabled", { eventId });
+            return { ok: false, error: "TRY_AGAIN" };
+          }
           const challenge = await verifyTurnstile(ctx.http.fetch.bind(ctx.http) as any, budget, {
             secret: config.turnstileSecretKey,
             token: body.turnstileToken,
             remoteIp: remoteIp || null,
           });
-          if (!challenge.ok) return { ok: false, error: "CHALLENGE_FAILED" };
+          if (!challenge.ok) {
+            if (TURNSTILE_CONFIG_ERRORS.has(challenge.reason)) {
+              logWithin(budget, ctx.log, "error", "Turnstile rejected due to site configuration", { eventId, reason: challenge.reason });
+            }
+            return { ok: false, error: "CHALLENGE_FAILED" };
+          }
         }
 
         // Per-IP limit (suite D18): only when Turnstile is off and EmDash provides the visitor IP.

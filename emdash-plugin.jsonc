@@ -83,9 +83,9 @@
   },
   "admin": {
     "pages": [
-      { "path": "/attendance", "label": "Registrations", "icon": "users" },
-      { "path": "/attendance/roster", "label": "Door list", "icon": "list-checks" },
-      { "path": "/attendance/settings", "label": "Registration settings", "icon": "settings" }
+      { "path": "/attendance", "label": "Registrations", "icon": "users", "group": "Eventual RSVP" },
+      { "path": "/attendance/roster", "label": "Door list", "icon": "list-checks", "group": "Eventual RSVP" },
+      { "path": "/attendance/settings", "label": "Registration settings", "icon": "settings", "group": "Eventual RSVP" }
     ],
     "widgets": [{ "id": "recent", "title": "Recent registrations", "size": "half" }],
     "editorPanels": [

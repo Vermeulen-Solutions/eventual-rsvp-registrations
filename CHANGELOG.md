@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 (2026-12-15)
+
+### Changed
+
+- **Admin sidebar grouping.** All three Eventual RSVP – Registrations pages (`Registrations`, `Door list`, `Registration settings`) now declare `"group": "Eventual RSVP"` so EmDash 1.8 and later group the Eventual RSVP suite under one collapsible sidebar folder.
+- **Masked Turnstile secret field.** The Cloudflare Turnstile secret key input on **Registration settings** now uses Block Kit `secret_input`, keeping saved secrets masked in the browser while preserving existing KV storage (no `EMDASH_ENCRYPTION_KEY` required).
+- **Turnstile configuration diagnostics.** Misconfigured Turnstile setups (`missing-input-secret`, `invalid-input-secret`, `bad-request`, or missing outbound HTTP) now log an error via `ctx.log.error` while still returning a generic failure to visitors.
+- **Actor attribution in delete-guard logs.** Blocking deletion of an event with live registrations now includes `event.actor.id` when provided by EmDash 1.8.0+.
+- **Tested on EmDash 1.8.0** (`emdash`, `@emdash-cms/admin`, and `@emdash-cms/blocks` `1.8.0`, `@emdash-cms/plugin-test` `0.2.16`). The peer range stays `>=1.2.0 <2.0.0`. No permission or schema changes.
+
 ## 0.2.4 (2026-12-09)
 
 ### Fixed
