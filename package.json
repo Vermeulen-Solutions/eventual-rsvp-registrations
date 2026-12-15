@@ -1,6 +1,6 @@
 {
   "name": "@vermeulen.solutions/eventual-attendance",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "homepage": "https://eventual.rsvp/registrations/",
   "license": "MIT",
   "type": "module",

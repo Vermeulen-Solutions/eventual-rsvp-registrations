@@ -1,4 +1,4 @@
-# Eventual RSVP – Registrations 0.1.1
+# Eventual RSVP – Registrations 0.2.5
 
 Requires EmDash **>=1.2.0 <2.0.0** and [Eventual RSVP – Core](https://eventual.rsvp/docs/#core) for the events.
 

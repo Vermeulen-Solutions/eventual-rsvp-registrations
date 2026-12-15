@@ -302,8 +302,14 @@ describe("turnstile (opt-in)", () => {
   });
 
   it("publishes only the site key, refuses missing or rejected tokens, and books with a confirmed one", async () => {
+    const setupBefore = ((await host.admin.loadPage("/attendance/settings")).blocks.find((b: any) => b.type === "accordion") as any)
+      .blocks.find((b: any) => b.type === "form").fields.find((f: any) => f.action_id === "turnstileSecretKey");
+    expect(setupBefore).toMatchObject({ type: "secret_input", has_value: false });
     await turnOn();
     try {
+      const setupAfter = ((await host.admin.loadPage("/attendance/settings")).blocks.find((b: any) => b.type === "accordion") as any)
+        .blocks.find((b: any) => b.type === "form").fields.find((f: any) => f.action_id === "turnstileSecretKey");
+      expect(setupAfter).toMatchObject({ type: "secret_input", has_value: true });
       const eventId = await makeEvent({ capacity: 5 });
       const form = await formFor(eventId);
       expect(form.turnstileSiteKey).toBe(SITE_KEY);
@@ -317,6 +323,8 @@ describe("turnstile (opt-in)", () => {
 
       await answer({ success: false, "error-codes": ["invalid-input-response"] });
       expect((await rsvp(eventId, { turnstileToken: "forged", firstAttempt: true })).result).toMatchObject({ ok: false, error: "CHALLENGE_FAILED" });
+      await answer({ success: false, "error-codes": ["invalid-input-secret"] });
+      expect((await rsvp(eventId, { turnstileToken: TOKEN, firstAttempt: true })).result).toMatchObject({ ok: false, error: "CHALLENGE_FAILED" });
       expect((await ledger(eventId))?.taken ?? 0).toBe(0); // nothing reserved
 
       await answer({ success: true, hostname: "example.com" });
